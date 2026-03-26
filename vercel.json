@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/**/*.js",
+      "use": "@vercel/node"
+    },
+    {
+      "src": "public/**",
+      "use": "@vercel/static"
+    }
+  ],
+  "routes": [
+    { "src": "/api/upload", "dest": "/api/upload.js" },
+    { "src": "/api/pdf/(.*)", "dest": "/api/pdf/[fileId].js?fileId=$1" },
+    { "src": "/api/save/(.*)", "dest": "/api/save/[fileId].js?fileId=$1" },
+    { "src": "/api/download/(.*)", "dest": "/api/download/[filename].js?filename=$1" },
+    { "src": "/(.*)", "dest": "/public/$1" }
+  ]
+}

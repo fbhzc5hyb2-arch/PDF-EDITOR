@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF 编辑器</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --primary: #4f6ef7;
+      --primary-dark: #3a56e0;
+      --bg: #f0f2f7;
+      --sidebar-bg: #1e2235;
+      --sidebar-text: #c5cae9;
+      --panel-bg: #ffffff;
+      --border: #e0e4ef;
+      --text: #2c3252;
+      --text-light: #8892b0;
+      --success: #2ecc71;
+      --warning: #f39c12;
+      --danger: #e74c3c;
+      --shadow: 0 2px 12px rgba(79,110,247,0.1);
+    }
+    html, body { height: 100%; overflow: hidden; }
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* 顶部工具栏 */
+    .toolbar {
+      background: var(--sidebar-bg);
+      color: #fff;
+      padding: 0 20px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      z-index: 100;
+      flex-shrink: 0;
+    }
+    .toolbar .logo {
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-right: 8px;
+    }
+    .toolbar .logo svg { width: 26px; height: 26px; }
+    .toolbar-sep { width: 1px; height: 32px; background: rgba(255,255,255,0.15); margin: 0 4px; }
+    .btn {
+      padding: 7px 16px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-ghost { background: rgba(255,255,255,0.08); color: #fff; border: 1px solid rgba(255,255,255,0.15); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.16); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover { background: #27ae60; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger:hover { background: #c0392b; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .toolbar-spacer { flex: 1; }
+
+    /* 页码控制 */
+    .page-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #fff;
+      font-size: 14px;
+    }
+    .page-ctrl input {
+      width: 44px;
+      text-align: center;
+      padding: 4px;
+      border-radius: 4px;
+      border: 1px solid rgba(255,255,255,0.3);
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      font-size: 14px;
+    }
+    .page-ctrl .btn { padding: 5px 10px; }
+
+    /* 缩放 */
+    .zoom-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #fff;
+      font-size: 14px;
+    }
+    .zoom-ctrl select {
+      padding: 5px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(255,255,255,0.3);
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      font-size: 13px;
+    }
+    .zoom-ctrl select option { background: #1e2235; }
+
+    /* 主布局 */
+    .main-layout {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    /* 左侧缩略图面板 */
+    .sidebar {
+      width: 180px;
+      background: #252840;
+      overflow-y: auto;
+      flex-shrink: 0;
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sidebar::-webkit-scrollbar { width: 4px; }
+    .sidebar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+    .thumb-item {
+      cursor: pointer;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 2px solid transparent;
+      transition: border-color 0.2s;
+      background: #1e2235;
+      position: relative;
+    }
+    .thumb-item:hover { border-color: rgba(79,110,247,0.5); }
+    .thumb-item.active { border-color: var(--primary); }
+    .thumb-item canvas { width: 100%; display: block; }
+    .thumb-item .thumb-num {
+      position: absolute;
+      bottom: 4px;
+      right: 6px;
+      font-size: 11px;
+      color: rgba(255,255,255,0.7);
+      background: rgba(0,0,0,0.5);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    /* 中间编辑区 */
+    .editor-area {
+      flex: 1;
+      overflow: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #e8ebf5;
+    }
+    .editor-area::-webkit-scrollbar { width: 8px; }
+    .editor-area::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); border-radius: 4px; }
+
+    /* PDF页面容器 */
+    .pdf-page-wrapper {
+      position: relative;
+      display: inline-block;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.18);
+      background: #fff;
+      border-radius: 4px;
+      margin-bottom: 24px;
+    }
+    .pdf-canvas { display: block; }
+
+    /* 文字覆盖层 */
+    .text-layer {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+    .text-block {
+      position: absolute;
+      cursor: text;
+      pointer-events: all;
+      border: 1px solid transparent;
+      border-radius: 2px;
+      transition: border-color 0.15s;
+      transform-origin: left bottom;
+      white-space: nowrap;
+      overflow: visible;
+      /* 默认透明，仅覆盖修改后的文字 */
+    }
+    /* 未修改的文字块：透明背景，仅作点击热区 */
+    .text-block.unmodified {
+      color: transparent !important;
+      background: transparent;
+    }
+    .text-block.unmodified:hover {
+      border-color: var(--primary);
+      background: rgba(79,110,247,0.06);
+      color: transparent !important;
+    }
+    /* 已修改的文字块：显示新文字，白底覆盖原文字 */
+    .text-block.modified-block {
+      background: white;
+      z-index: 10;
+    }
+    .text-block.modified-block:hover {
+      border-color: var(--primary);
+    }
+    .text-block:hover:not(.unmodified) {
+      border-color: var(--primary);
+    }
+    .text-block.selected {
+      border-color: var(--primary) !important;
+      box-shadow: 0 0 0 2px rgba(79,110,247,0.25);
+      outline: none;
+    }
+    /* 编辑模式下所有文字块可见边框 */
+    .edit-mode .text-block.unmodified {
+      border-color: rgba(79,110,247,0.2);
+    }
+
+    /* 右侧属性面板 */
+    .props-panel {
+      width: 240px;
+      background: var(--panel-bg);
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      flex-shrink: 0;
+      padding: 16px;
+    }
+    .props-panel::-webkit-scrollbar { width: 4px; }
+    .props-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-light);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .prop-group { margin-bottom: 16px; }
+    .prop-label { font-size: 12px; color: var(--text-light); margin-bottom: 5px; }
+    .prop-input, .prop-select {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--text);
+      background: #f8f9fc;
+      transition: border-color 0.2s;
+    }
+    .prop-input:focus, .prop-select:focus {
+      border-color: var(--primary);
+      outline: none;
+      background: #fff;
+    }
+    .prop-textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--text);
+      background: #f8f9fc;
+      min-height: 100px;
+      resize: vertical;
+      font-family: inherit;
+    }
+    .prop-textarea:focus {
+      border-color: var(--primary);
+      outline: none;
+      background: #fff;
+    }
+    .color-row { display: flex; align-items: center; gap: 8px; }
+    .color-input { width: 40px; height: 32px; padding: 2px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+    .apply-btn {
+      width: 100%;
+      padding: 9px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s;
+      margin-top: 4px;
+    }
+    .apply-btn:hover { background: var(--primary-dark); }
+
+    /* 空状态 */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      color: var(--text-light);
+      text-align: center;
+      gap: 16px;
+      padding: 40px;
+    }
+    .empty-state svg { width: 80px; height: 80px; opacity: 0.3; }
+    .empty-state h2 { font-size: 20px; font-weight: 600; color: var(--text); opacity: 0.6; }
+    .empty-state p { font-size: 14px; opacity: 0.7; max-width: 300px; line-height: 1.6; }
+    .upload-zone {
+      border: 2px dashed var(--primary);
+      border-radius: 12px;
+      padding: 32px 48px;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: rgba(79,110,247,0.04);
+    }
+    .upload-zone:hover { background: rgba(79,110,247,0.08); }
+    .upload-zone.drag-over { background: rgba(79,110,247,0.15); border-style: solid; }
+
+    /* 状态栏 */
+    .statusbar {
+      height: 26px;
+      background: var(--sidebar-bg);
+      color: rgba(255,255,255,0.6);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 20px;
+      flex-shrink: 0;
+    }
+    .status-item { display: flex; align-items: center; gap: 5px; }
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+    /* 弹窗 */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal {
+      background: #fff;
+      border-radius: 12px;
+      padding: 28px;
+      width: 420px;
+      max-width: 90vw;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.2);
+    }
+    .modal h3 { font-size: 18px; margin-bottom: 16px; color: var(--text); }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+
+    /* 提示消息 */
+    .toast {
+      position: fixed;
+      top: 70px;
+      right: 20px;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      z-index: 9999;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+      transform: translateX(120%);
+      transition: transform 0.3s ease;
+      max-width: 360px;
+    }
+    .toast.show { transform: translateX(0); }
+    .toast.success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .toast.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    .toast.info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+
+    /* 加载遮罩 */
+    .loading-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(255,255,255,0.7);
+      z-index: 500;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .loading-overlay.show { display: flex; }
+    .spinner {
+      width: 48px;
+      height: 48px;
+      border: 4px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* 编辑高亮模式 */
+    .edit-mode .text-block.unmodified { background: rgba(79,110,247,0.03) !important; }
+    .mode-badge {
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .mode-badge.view { background: rgba(255,255,255,0.15); color: rgba(255,255,255,0.8); }
+    .mode-badge.edit { background: #f39c12; color: #fff; }
+
+    /* 文字编辑输入框（悬浮） */
+    .inline-editor {
+      position: absolute;
+      z-index: 200;
+      background: #fff;
+      border: 2px solid var(--primary);
+      border-radius: 4px;
+      padding: 0;
+      box-shadow: 0 4px 20px rgba(79,110,247,0.25);
+      display: none;
+      flex-direction: column;
+    }
+    .inline-editor.show { display: flex; }
+    .inline-editor-input {
+      border: none;
+      outline: none;
+      padding: 6px 8px;
+      font-family: inherit;
+      min-width: 120px;
+      min-height: 28px;
+      resize: none;
+      background: transparent;
+      white-space: pre;
+    }
+    .inline-editor-toolbar {
+      display: flex;
+      gap: 4px;
+      padding: 3px 6px;
+      border-top: 1px solid var(--border);
+      background: #f8f9fc;
+    }
+    .inline-editor-toolbar button {
+      padding: 2px 8px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      cursor: pointer;
+      background: #fff;
+    }
+    .inline-editor-toolbar button.confirm { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .inline-editor-toolbar button.cancel { color: var(--text-light); }
+    .inline-editor-toolbar button:hover.confirm { background: var(--primary-dark); }
+  </style>
+</head>
+<body>
+
+<!-- 顶部工具栏 -->
+<div class="toolbar">
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+      <polyline points="14 2 14 8 20 8"/>
+      <line x1="16" y1="13" x2="8" y2="13"/>
+      <line x1="16" y1="17" x2="8" y2="17"/>
+      <polyline points="10 9 9 9 8 9"/>
+    </svg>
+    PDF 编辑器
+  </div>
+
+  <input type="file" id="fileInput" accept=".pdf" style="display:none">
+  <button class="btn btn-primary" id="openBtn" onclick="document.getElementById('fileInput').click()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    打开PDF
+  </button>
+  <button class="btn btn-ghost" id="reuploadBtn" onclick="reuploadPDF()" style="display:none" title="关闭当前文件，重新选择">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>
+    重新上传
+  </button>
+
+  <div class="toolbar-sep"></div>
+
+  <span class="mode-badge view" id="modeBadge">浏览模式</span>
+  <button class="btn btn-ghost" id="toggleEditBtn" onclick="toggleEditMode()" disabled>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+    进入编辑
+  </button>
+
+  <div class="toolbar-sep"></div>
+
+  <div class="page-ctrl" id="pageCtrl" style="display:none">
+    <button class="btn btn-ghost" onclick="changePage(-1)">‹</button>
+    <input type="number" id="pageNum" value="1" min="1" onchange="gotoPage(this.value)">
+    <span>/ <span id="totalPages">0</span></span>
+    <button class="btn btn-ghost" onclick="changePage(1)">›</button>
+  </div>
+
+  <div class="zoom-ctrl" id="zoomCtrl" style="display:none">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    <select id="zoomSelect" onchange="changeZoom(this.value)">
+      <option value="0.5">50%</option>
+      <option value="0.75">75%</option>
+      <option value="1" selected>100%</option>
+      <option value="1.25">125%</option>
+      <option value="1.5">150%</option>
+      <option value="2">200%</option>
+    </select>
+  </div>
+
+  <div class="toolbar-spacer"></div>
+
+  <button class="btn btn-ghost" id="undoBtn" onclick="undo()" disabled title="撤销 Ctrl+Z">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.95"/></svg>
+    撤销
+  </button>
+
+  <button class="btn btn-success" id="saveBtn" onclick="savePDF()" disabled>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+    保存下载
+  </button>
+</div>
+
+<!-- 主布局 -->
+<div class="main-layout">
+  <!-- 左侧缩略图 -->
+  <div class="sidebar" id="thumbnailSidebar" style="display:none">
+    <div id="thumbnailList"></div>
+  </div>
+
+  <!-- 中间编辑区 -->
+  <div class="editor-area" id="editorArea">
+    <!-- 空状态 -->
+    <div class="empty-state" id="emptyState">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/>
+        <line x1="16" y1="17" x2="8" y2="17"/>
+        <polyline points="10 9 9 9 8 9"/>
+      </svg>
+      <h2>打开 PDF 文件开始编辑</h2>
+      <p>支持点击文字块直接修改内容，支持调整字体大小、颜色，完成后一键下载保存</p>
+      <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+        <div style="font-size:15px;color:var(--primary);font-weight:600;">📂 点击选择 PDF 文件</div>
+        <div style="font-size:13px;color:var(--text-light);margin-top:6px;">或将文件拖拽到此处</div>
+      </div>
+    </div>
+
+    <!-- PDF 页面容器 -->
+    <div id="pdfContainer" style="display:none"></div>
+  </div>
+
+  <!-- 右侧属性面板 -->
+  <div class="props-panel" id="propsPanel" style="display:none">
+    <div class="panel-title">📝 文字属性</div>
+
+    <div id="noSelection" style="text-align:center;padding:30px 0;color:var(--text-light);font-size:13px;">
+      <div style="font-size:32px;margin-bottom:10px;">👆</div>
+      点击 PDF 中的文字<br>进行编辑
+    </div>
+
+    <div id="selectionProps" style="display:none">
+      <div class="prop-group">
+        <div class="prop-label">文字内容</div>
+        <textarea class="prop-textarea" id="propText" rows="4" placeholder="输入文字..."></textarea>
+      </div>
+      <div class="prop-group">
+        <div class="prop-label">字体大小</div>
+        <input type="number" class="prop-input" id="propFontSize" min="4" max="200" step="0.5">
+      </div>
+      <div class="prop-group">
+        <div class="prop-label">文字颜色</div>
+        <div class="color-row">
+          <input type="color" class="color-input" id="propColor" value="#000000">
+          <input type="text" class="prop-input" id="propColorHex" value="#000000" style="flex:1" placeholder="#000000">
+        </div>
+      </div>
+      <div class="prop-group">
+        <div class="prop-label">位置 X / Y</div>
+        <div style="display:flex;gap:8px;">
+          <input type="number" class="prop-input" id="propX" placeholder="X" style="flex:1">
+          <input type="number" class="prop-input" id="propY" placeholder="Y" style="flex:1">
+        </div>
+      </div>
+      <button class="apply-btn" onclick="applyChanges()">✅ 应用修改</button>
+      <button class="apply-btn" style="background:var(--danger);margin-top:8px;" onclick="deleteSelectedBlock()">🗑️ 删除文字块</button>
+    </div>
+
+    <div style="margin-top: 24px;">
+      <div class="panel-title">📌 页面信息</div>
+      <div id="pageInfo" style="font-size:13px;color:var(--text-light);line-height:1.8;">
+        请先打开PDF文件
+      </div>
+    </div>
+
+    <div style="margin-top: 24px;">
+      <div class="panel-title">💡 使用说明</div>
+      <div style="font-size:12px;color:var(--text-light);line-height:1.8;">
+        1. 打开PDF文件<br>
+        2. 点击"进入编辑"按钮<br>
+        3. 点击PDF上的文字块<br>
+        4. 在右侧修改内容/样式<br>
+        5. 点击"保存下载"导出
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 状态栏 -->
+<div class="statusbar" id="statusBar" style="display:none">
+  <div class="status-item">
+    <div class="status-dot"></div>
+    <span id="statusText">就绪</span>
+  </div>
+  <div class="status-item">📄 <span id="statusFile">未打开文件</span></div>
+  <div class="status-item">📊 <span id="statusBlocks">0 个文字块</span></div>
+</div>
+
+<!-- 内联编辑器 -->
+<div class="inline-editor" id="inlineEditor">
+  <textarea class="inline-editor-input" id="inlineInput" rows="1"></textarea>
+  <div class="inline-editor-toolbar">
+    <button class="confirm" onclick="confirmInlineEdit()">✓ 确认</button>
+    <button class="cancel" onclick="cancelInlineEdit()">✕ 取消</button>
+  </div>
+</div>
+
+<!-- 加载中 -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div style="font-size:14px;color:#555;" id="loadingText">正在处理...</div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// PDF.js 配置
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// ===== 状态管理 =====
+const state = {
+  pdfDoc: null,           // PDF.js 文档对象
+  pdfLibDoc: null,        // pdf-lib 文档对象
+  pdfBytes: null,         // 原始PDF字节
+  currentPage: 1,
+  totalPages: 0,
+  scale: 1,
+  editMode: false,
+  fileName: '',
+  textBlocks: {},         // { pageNum: [{ id, text, x, y, fontSize, color, width, height, origItem }] }
+  selectedBlock: null,    // { pageNum, index }
+  history: [],            // 编辑历史（用于撤销）
+  renderedPages: new Set(),
+  modified: false
+};
+
+// ===== 工具函数 =====
+function showToast(msg, type = 'info') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `toast ${type} show`;
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+function setLoading(show, text = '处理中...') {
+  const el = document.getElementById('loadingOverlay');
+  document.getElementById('loadingText').textContent = text;
+  el.classList.toggle('show', show);
+}
+
+function setStatus(text) {
+  document.getElementById('statusText').textContent = text;
+}
+
+// ===== 文件上传 =====
+document.getElementById('fileInput').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (file) loadPDFFile(file);
+  e.target.value = '';
+});
+
+// 拖拽上传
+const uploadZone = document.getElementById('uploadZone');
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = Array.from(e.dataTransfer.files).find(f => f.name.endsWith('.pdf'));
+  if (file) loadPDFFile(file);
+});
+
+// ===== 加载 PDF =====
+async function loadPDFFile(file) {
+  setLoading(true, '正在加载 PDF...');
+  try {
+    state.fileName = file.name;
+    state.pdfBytes = await file.arrayBuffer();
+
+    // 加载 pdf-lib 文档（用于编辑保存）
+    state.pdfLibDoc = await PDFLib.PDFDocument.load(state.pdfBytes);
+
+    // 加载 PDF.js 文档（用于渲染显示）
+    const loadingTask = pdfjsLib.getDocument({ data: state.pdfBytes.slice() });
+    state.pdfDoc = await loadingTask.promise;
+    state.totalPages = state.pdfDoc.numPages;
+    state.currentPage = 1;
+    state.textBlocks = {};
+    state.history = [];
+    state.modified = false;
+
+    // 显示界面
+    document.getElementById('emptyState').style.display = 'none';
+    document.getElementById('pdfContainer').style.display = 'block';
+    document.getElementById('thumbnailSidebar').style.display = 'flex';
+    document.getElementById('propsPanel').style.display = 'block';
+    document.getElementById('statusBar').style.display = 'flex';
+    document.getElementById('pageCtrl').style.display = 'flex';
+    document.getElementById('zoomCtrl').style.display = 'flex';
+    document.getElementById('toggleEditBtn').disabled = false;
+    document.getElementById('saveBtn').disabled = false;
+    document.getElementById('totalPages').textContent = state.totalPages;
+    document.getElementById('statusFile').textContent = file.name;
+    // 切换按钮显示
+    document.getElementById('openBtn').style.display = 'none';
+    document.getElementById('reuploadBtn').style.display = '';
+
+    await renderAllThumbnails();
+    await renderPage(state.currentPage);
+    updatePageInfo();
+    setStatus('文件加载完成');
+    showToast(`✅ 已加载: ${file.name}`, 'success');
+  } catch (err) {
+    showToast('❌ 加载失败: ' + err.message, 'error');
+    console.error(err);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ===== 渲染缩略图 =====
+async function renderAllThumbnails() {
+  const list = document.getElementById('thumbnailList');
+  list.innerHTML = '';
+  for (let i = 1; i <= state.totalPages; i++) {
+    const item = document.createElement('div');
+    item.className = 'thumb-item' + (i === 1 ? ' active' : '');
+    item.dataset.page = i;
+    item.onclick = () => gotoPage(i);
+    const canvas = document.createElement('canvas');
+    item.appendChild(canvas);
+    const numEl = document.createElement('div');
+    numEl.className = 'thumb-num';
+    numEl.textContent = i;
+    item.appendChild(numEl);
+    list.appendChild(item);
+    // 异步渲染缩略图
+    renderThumbnail(i, canvas);
+  }
+}
+
+async function renderThumbnail(pageNum, canvas) {
+  try {
+    const page = await state.pdfDoc.getPage(pageNum);
+    const viewport = page.getViewport({ scale: 0.2 });
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  } catch (e) {}
+}
+
+// ===== 渲染页面 =====
+async function renderPage(pageNum) {
+  const container = document.getElementById('pdfContainer');
+  const existingWrapper = document.getElementById(`page-wrapper-${pageNum}`);
+  if (existingWrapper) {
+    scrollToPage(pageNum);
+    return;
+  }
+
+  try {
+    const page = await state.pdfDoc.getPage(pageNum);
+    const viewport = page.getViewport({ scale: state.scale });
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'pdf-page-wrapper';
+    wrapper.id = `page-wrapper-${pageNum}`;
+    wrapper.dataset.page = pageNum;
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'pdf-canvas';
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    canvas.style.width = viewport.width + 'px';
+    canvas.style.height = viewport.height + 'px';
+
+    const textLayer = document.createElement('div');
+    textLayer.className = 'text-layer';
+    textLayer.id = `text-layer-${pageNum}`;
+
+    wrapper.appendChild(canvas);
+    wrapper.appendChild(textLayer);
+    container.appendChild(wrapper);
+
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+
+    // 提取文字信息
+    await extractTextBlocks(page, pageNum, viewport);
+    renderTextOverlay(pageNum, viewport);
+
+    state.renderedPages.add(pageNum);
+    scrollToPage(pageNum);
+  } catch (err) {
+    console.error('渲染页面失败:', err);
+  }
+}
+
+// ===== 提取文字块 =====
+async function extractTextBlocks(page, pageNum, viewport) {
+  if (state.textBlocks[pageNum]) return; // 已提取过
+  const textContent = await page.getTextContent();
+  const blocks = [];
+
+  textContent.items.forEach((item, idx) => {
+    if (!item.str || !item.str.trim()) return;
+    const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+    const x = tx[4];
+    const y = tx[5];
+    const fontSize = Math.abs(tx[3]) || 12;
+    const width = item.width * state.scale;
+    const height = item.height * state.scale || fontSize * 1.2;
+
+    blocks.push({
+      id: `block-${pageNum}-${idx}`,
+      text: item.str,
+      originalText: item.str,
+      x: x,
+      y: y - fontSize,
+      width: Math.max(width, 20),
+      height: Math.max(height, fontSize),
+      fontSize: fontSize,
+      color: '#000000',
+      modified: false,
+      // 原始 PDF 坐标（用于 pdf-lib 修改）
+      pdfX: item.transform[4],
+      pdfY: item.transform[5],
+      pdfFontSize: Math.abs(item.transform[3]),
+    });
+  });
+
+  state.textBlocks[pageNum] = blocks;
+  document.getElementById('statusBlocks').textContent = `${blocks.length} 个文字块`;
+}
+
+// ===== 渲染文字覆盖层 =====
+function renderTextOverlay(pageNum, viewport) {
+  const textLayer = document.getElementById(`text-layer-${pageNum}`);
+  if (!textLayer) return;
+  textLayer.innerHTML = '';
+
+  const blocks = state.textBlocks[pageNum] || [];
+  blocks.forEach((block, idx) => {
+    if (block.deleted) return; // 已删除的不渲染
+
+    const el = document.createElement('div');
+    el.id = block.id;
+    el.dataset.page = pageNum;
+    el.dataset.idx = idx;
+    el.style.left = block.x + 'px';
+    el.style.top = block.y + 'px';
+    el.style.fontSize = block.fontSize + 'px';
+    el.style.lineHeight = '1';
+    el.style.fontFamily = 'inherit';
+
+    if (block.modified) {
+      // 已修改：白底遮盖原文字，显示新文字内容
+      el.className = 'text-block modified-block';
+      el.textContent = block.text;
+      el.style.color = block.color;
+      el.style.whiteSpace = 'pre';
+      el.style.minWidth = block.width + 'px';
+      el.style.height = block.height + 'px';
+    } else {
+      // 未修改：透明热区，文字由 canvas 原始显示
+      el.className = 'text-block unmodified';
+      el.style.width = block.width + 'px';
+      el.style.height = block.height + 'px';
+      el.style.color = 'transparent';
+      el.title = block.text;
+    }
+
+    if (state.editMode) {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectBlock(pageNum, idx);
+      });
+      el.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        selectBlock(pageNum, idx);
+        showInlineEditor(el, block, pageNum, idx);
+      });
+    }
+
+    textLayer.appendChild(el);
+  });
+}
+
+// ===== 选中文字块 =====
+function selectBlock(pageNum, idx) {
+  if (!state.editMode) return;
+
+  // 取消之前的选中
+  document.querySelectorAll('.text-block.selected').forEach(el => el.classList.remove('selected'));
+
+  state.selectedBlock = { pageNum, idx };
+  const block = state.textBlocks[pageNum][idx];
+  const el = document.getElementById(block.id);
+  if (el) el.classList.add('selected');
+
+  // 更新右侧属性面板
+  document.getElementById('noSelection').style.display = 'none';
+  document.getElementById('selectionProps').style.display = 'block';
+  document.getElementById('propText').value = block.text;
+  document.getElementById('propFontSize').value = Math.round(block.pdfFontSize);
+  document.getElementById('propColor').value = block.color;
+  document.getElementById('propColorHex').value = block.color;
+  document.getElementById('propX').value = Math.round(block.pdfX);
+  document.getElementById('propY').value = Math.round(block.pdfY);
+}
+
+// ===== 内联编辑器 =====
+let inlineEditState = null;
+
+function showInlineEditor(el, block, pageNum, idx) {
+  const editor = document.getElementById('inlineEditor');
+  const input = document.getElementById('inlineInput');
+  const rect = el.getBoundingClientRect();
+  const wrapperRect = el.closest('.pdf-page-wrapper').getBoundingClientRect();
+
+  editor.style.left = (rect.left - wrapperRect.left) + 'px';
+  editor.style.top = (rect.top - wrapperRect.top) + 'px';
+  editor.style.minWidth = Math.max(block.width, 120) + 'px';
+  el.closest('.pdf-page-wrapper').appendChild(editor);
+
+  input.value = block.text;
+  input.style.fontSize = block.fontSize + 'px';
+  input.style.color = block.color;
+  input.focus();
+  input.select();
+
+  inlineEditState = { pageNum, idx, originalText: block.text };
+  editor.classList.add('show');
+
+  // 实时预览：输入时同步更新文字块内容
+  input._liveHandler = () => {
+    const previewText = input.value;
+    const previewEl = document.getElementById(state.textBlocks[pageNum][idx].id);
+    if (previewEl) {
+      previewEl.className = 'text-block modified-block selected';
+      previewEl.textContent = previewText;
+      previewEl.style.fontSize = block.fontSize + 'px';
+      previewEl.style.color = block.color;
+      previewEl.style.whiteSpace = 'pre';
+      previewEl.style.minWidth = block.width + 'px';
+      previewEl.style.height = block.height + 'px';
+    }
+  };
+  input.addEventListener('input', input._liveHandler);
+}
+
+function confirmInlineEdit() {
+  if (!inlineEditState) return;
+  const { pageNum, idx } = inlineEditState;
+  const newText = document.getElementById('inlineInput').value;
+
+  if (newText !== inlineEditState.originalText) {
+    saveHistory();
+    state.textBlocks[pageNum][idx].text = newText;
+    state.textBlocks[pageNum][idx].modified = true;
+    state.modified = true;
+    updateBlockDisplay(pageNum, idx);
+    updatePropsPanel(pageNum, idx);
+    showToast('✅ 修改已应用', 'success');
+  }
+
+  hideInlineEditor();
+}
+
+function cancelInlineEdit() {
+  // 恢复原始文字显示
+  if (inlineEditState) {
+    const { pageNum, idx, originalText } = inlineEditState;
+    const block = state.textBlocks[pageNum][idx];
+    const previewEl = document.getElementById(block.id);
+    if (previewEl) {
+      if (block.modified) {
+        previewEl.textContent = block.text; // 保持已存在的修改
+      } else {
+        // 未修改过，恢复透明热区
+        previewEl.className = 'text-block unmodified';
+        previewEl.textContent = '';
+        previewEl.style.color = 'transparent';
+      }
+    }
+  }
+  hideInlineEditor();
+}
+
+function hideInlineEditor() {
+  const editor = document.getElementById('inlineEditor');
+  editor.classList.remove('show');
+  const input = document.getElementById('inlineInput');
+  if (input._liveHandler) {
+    input.removeEventListener('input', input._liveHandler);
+    input._liveHandler = null;
+  }
+  document.getElementById('pdfContainer').appendChild(editor); // 移回容器
+  inlineEditState = null;
+}
+
+// ===== 应用属性面板修改 =====
+function applyChanges() {
+  if (!state.selectedBlock) return showToast('请先选中一个文字块', 'info');
+  const { pageNum, idx } = state.selectedBlock;
+  const block = state.textBlocks[pageNum][idx];
+
+  saveHistory();
+
+  const newText = document.getElementById('propText').value;
+  const newSize = parseFloat(document.getElementById('propFontSize').value);
+  const newColor = document.getElementById('propColor').value;
+  const newX = parseFloat(document.getElementById('propX').value);
+  const newY = parseFloat(document.getElementById('propY').value);
+
+  block.text = newText;
+  block.pdfFontSize = newSize;
+  block.fontSize = newSize * state.scale;
+  block.color = newColor;
+  block.pdfX = newX;
+  block.pdfY = newY;
+  block.modified = true;
+  state.modified = true;
+
+  updateBlockDisplay(pageNum, idx);
+  showToast('✅ 属性修改已应用', 'success');
+}
+
+function updateBlockDisplay(pageNum, idx) {
+  const block = state.textBlocks[pageNum][idx];
+  const el = document.getElementById(block.id);
+  if (!el) return;
+
+  if (block.deleted) {
+    el.style.display = 'none';
+    return;
+  }
+
+  // 切换到「已修改」样式：白底显示新文字
+  el.className = 'text-block modified-block' + (state.selectedBlock && state.selectedBlock.pageNum === pageNum && state.selectedBlock.idx === idx ? ' selected' : '');
+  el.textContent = block.text;
+  el.style.fontSize = block.fontSize + 'px';
+  el.style.color = block.color;
+  el.style.whiteSpace = 'pre';
+  el.style.minWidth = block.width + 'px';
+  el.style.height = block.height + 'px';
+  el.title = block.text;
+  el.style.display = '';
+  updatePageInfo();
+}
+
+function updatePropsPanel(pageNum, idx) {
+  if (!state.selectedBlock || state.selectedBlock.pageNum !== pageNum || state.selectedBlock.idx !== idx) return;
+  const block = state.textBlocks[pageNum][idx];
+  document.getElementById('propText').value = block.text;
+}
+
+// ===== 删除文字块 =====
+function deleteSelectedBlock() {
+  if (!state.selectedBlock) return;
+  const { pageNum, idx } = state.selectedBlock;
+  saveHistory();
+
+  const block = state.textBlocks[pageNum][idx];
+  block.text = '';
+  block.deleted = true;
+  block.modified = true;
+  state.modified = true;
+
+  const el = document.getElementById(block.id);
+  if (el) el.style.display = 'none';
+
+  document.getElementById('noSelection').style.display = 'block';
+  document.getElementById('selectionProps').style.display = 'none';
+  state.selectedBlock = null;
+  showToast('🗑️ 文字块已删除', 'info');
+}
+
+// ===== 撤销历史 =====
+function saveHistory() {
+  const snapshot = {};
+  Object.keys(state.textBlocks).forEach(page => {
+    snapshot[page] = JSON.parse(JSON.stringify(state.textBlocks[page]));
+  });
+  state.history.push(snapshot);
+  document.getElementById('undoBtn').disabled = false;
+}
+
+function undo() {
+  if (!state.history.length) return;
+  state.textBlocks = state.history.pop();
+  if (!state.history.length) document.getElementById('undoBtn').disabled = true;
+
+  // 重新渲染所有已渲染页面的覆盖层
+  state.renderedPages.forEach(pageNum => {
+    const wrapper = document.getElementById(`page-wrapper-${pageNum}`);
+    if (wrapper) {
+      const canvas = wrapper.querySelector('canvas');
+      const viewport = { width: canvas.width, height: canvas.height };
+      renderTextOverlay(pageNum, viewport);
+    }
+  });
+  state.selectedBlock = null;
+  document.getElementById('noSelection').style.display = 'block';
+  document.getElementById('selectionProps').style.display = 'none';
+  showToast('↩️ 已撤销', 'info');
+}
+
+// ===== 编辑模式切换 =====
+function toggleEditMode() {
+  state.editMode = !state.editMode;
+  const badge = document.getElementById('modeBadge');
+  const btn = document.getElementById('toggleEditBtn');
+
+  if (state.editMode) {
+    badge.textContent = '编辑模式';
+    badge.className = 'mode-badge edit';
+    btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> 退出编辑`;
+    document.getElementById('editorArea').classList.add('edit-mode');
+    showToast('✏️ 已进入编辑模式，双击文字可快速修改', 'info');
+  } else {
+    badge.textContent = '浏览模式';
+    badge.className = 'mode-badge view';
+    btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> 进入编辑`;
+    document.getElementById('editorArea').classList.remove('edit-mode');
+    hideInlineEditor();
+    document.querySelectorAll('.text-block.selected').forEach(el => el.classList.remove('selected'));
+    state.selectedBlock = null;
+  }
+
+  // 重新渲染覆盖层（绑定/解绑事件）
+  state.renderedPages.forEach(pageNum => {
+    const wrapper = document.getElementById(`page-wrapper-${pageNum}`);
+    if (wrapper) {
+      const canvas = wrapper.querySelector('canvas');
+      const viewport = { width: canvas.width, height: canvas.height };
+      renderTextOverlay(pageNum, viewport);
+    }
+  });
+}
+
+// ===== 属性面板实时预览 =====
+function livePreviewBlock() {
+  if (!state.selectedBlock) return;
+  const { pageNum, idx } = state.selectedBlock;
+  const block = state.textBlocks[pageNum][idx];
+  const el = document.getElementById(block.id);
+  if (!el) return;
+
+  const previewText = document.getElementById('propText').value;
+  const previewSize = parseFloat(document.getElementById('propFontSize').value) || block.pdfFontSize;
+  const previewColor = document.getElementById('propColor').value;
+
+  el.className = 'text-block modified-block selected';
+  el.textContent = previewText;
+  el.style.fontSize = (previewSize * state.scale) + 'px';
+  el.style.color = previewColor;
+  el.style.whiteSpace = 'pre';
+  el.style.minWidth = block.width + 'px';
+  el.style.height = block.height + 'px';
+}
+
+// ===== 颜色同步 =====
+document.getElementById('propColor').addEventListener('input', function() {
+  document.getElementById('propColorHex').value = this.value;
+  livePreviewBlock();
+});
+document.getElementById('propColorHex').addEventListener('input', function() {
+  if (/^#[0-9a-fA-F]{6}$/.test(this.value)) {
+    document.getElementById('propColor').value = this.value;
+    livePreviewBlock();
+  }
+});
+document.getElementById('propText').addEventListener('input', livePreviewBlock);
+document.getElementById('propFontSize').addEventListener('input', livePreviewBlock);
+
+// ===== 保存 PDF =====
+async function savePDF() {
+  if (!state.pdfLibDoc) return showToast('请先打开PDF文件', 'error');
+
+  setLoading(true, '正在生成PDF...');
+  try {
+    // 重新加载原始PDF
+    const pdfDoc = await PDFLib.PDFDocument.load(state.pdfBytes);
+    const pages = pdfDoc.getPages();
+
+    // 对每页应用修改
+    for (const [pageNumStr, blocks] of Object.entries(state.textBlocks)) {
+      const pageNum = parseInt(pageNumStr);
+      const page = pages[pageNum - 1];
+      if (!page) continue;
+      const { width, height } = page.getSize();
+
+      for (const block of blocks) {
+        if (!block.modified) continue;
+
+        // 用白色矩形覆盖原文字
+        page.drawRectangle({
+          x: block.pdfX - 2,
+          y: block.pdfY - block.pdfFontSize * 0.3,
+          width: (block.width / state.scale) + 4,
+          height: block.pdfFontSize * 1.5,
+          color: PDFLib.rgb(1, 1, 1),
+        });
+
+        if (block.deleted || !block.text.trim()) continue;
+
+        // 解析颜色
+        const hex = block.color.replace('#', '');
+        const r = parseInt(hex.slice(0, 2), 16) / 255;
+        const g = parseInt(hex.slice(2, 4), 16) / 255;
+        const b = parseInt(hex.slice(4, 6), 16) / 255;
+
+        // 嵌入字体
+        let font;
+        try {
+          font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+        } catch (e) {
+          font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+        }
+
+        // 绘制新文字
+        page.drawText(block.text, {
+          x: block.pdfX,
+          y: block.pdfY,
+          size: block.pdfFontSize,
+          font: font,
+          color: PDFLib.rgb(r, g, b),
+        });
+      }
+    }
+
+    // 导出 PDF
+    const pdfBytesNew = await pdfDoc.save();
+    const blob = new Blob([pdfBytesNew], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'edited-' + state.fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    state.modified = false;
+    showToast('✅ PDF 已保存并下载', 'success');
+  } catch (err) {
+    console.error(err);
+    showToast('❌ 保存失败: ' + err.message, 'error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ===== 翻页控制 =====
+function changePage(delta) {
+  const newPage = state.currentPage + delta;
+  if (newPage >= 1 && newPage <= state.totalPages) gotoPage(newPage);
+}
+
+async function gotoPage(pageNum) {
+  pageNum = parseInt(pageNum);
+  if (!pageNum || pageNum < 1 || pageNum > state.totalPages) return;
+  state.currentPage = pageNum;
+  document.getElementById('pageNum').value = pageNum;
+
+  // 更新缩略图激活状态
+  document.querySelectorAll('.thumb-item').forEach(el => {
+    el.classList.toggle('active', parseInt(el.dataset.page) === pageNum);
+  });
+
+  await renderPage(pageNum);
+  updatePageInfo();
+}
+
+function scrollToPage(pageNum) {
+  const wrapper = document.getElementById(`page-wrapper-${pageNum}`);
+  if (wrapper) {
+    wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+// ===== 缩放 =====
+async function changeZoom(scaleStr) {
+  const newScale = parseFloat(scaleStr);
+  if (newScale === state.scale) return;
+  state.scale = newScale;
+
+  // 清空渲染缓存
+  state.renderedPages.clear();
+  state.textBlocks = {};
+  document.getElementById('pdfContainer').innerHTML = '';
+
+  await renderPage(state.currentPage);
+}
+
+// ===== 页面信息 =====
+function updatePageInfo() {
+  document.getElementById('pageInfo').innerHTML = `
+    第 <strong>${state.currentPage}</strong> / ${state.totalPages} 页<br>
+    缩放: <strong>${Math.round(state.scale * 100)}%</strong><br>
+    模式: <strong>${state.editMode ? '编辑' : '浏览'}</strong><br>
+    状态: <strong>${state.modified ? '已修改' : '未修改'}</strong>
+  `;
+}
+
+// ===== 键盘快捷键 =====
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); }
+  if (e.ctrlKey && e.key === 's') { e.preventDefault(); savePDF(); }
+  if (e.key === 'Escape') {
+    hideInlineEditor();
+    if (state.selectedBlock) {
+      document.querySelectorAll('.text-block.selected').forEach(el => el.classList.remove('selected'));
+      state.selectedBlock = null;
+      document.getElementById('noSelection').style.display = 'block';
+      document.getElementById('selectionProps').style.display = 'none';
+    }
+  }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+    if (!document.activeElement.matches('input,textarea')) changePage(1);
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+    if (!document.activeElement.matches('input,textarea')) changePage(-1);
+  }
+});
+
+// 内联编辑器回车确认
+document.getElementById('inlineInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    confirmInlineEdit();
+  }
+  if (e.key === 'Escape') cancelInlineEdit();
+});
+
+// 点击空白取消选中
+document.getElementById('pdfContainer').addEventListener('click', e => {
+  if (!e.target.classList.contains('text-block')) {
+    document.querySelectorAll('.text-block.selected').forEach(el => el.classList.remove('selected'));
+    if (state.selectedBlock) {
+      state.selectedBlock = null;
+      document.getElementById('noSelection').style.display = 'block';
+      document.getElementById('selectionProps').style.display = 'none';
+    }
+  }
+});
+
+// 懒加载：监听滚动渲染后续页面
+const editorArea = document.getElementById('editorArea');
+const renderQueue = new Set();
+editorArea.addEventListener('scroll', () => {
+  if (!state.pdfDoc) return;
+  for (let i = 1; i <= state.totalPages; i++) {
+    if (!state.renderedPages.has(i) && !renderQueue.has(i)) {
+      const wrapper = document.getElementById(`page-wrapper-${i}`);
+      if (!wrapper) {
+        // 预渲染当前页+2页
+        if (i <= state.currentPage + 2) {
+          renderQueue.add(i);
+          renderPage(i).then(() => renderQueue.delete(i));
+        }
+      }
+    }
+  }
+});
+
+// ===== 鼠标滚轮缩放 =====
+const ZOOM_LEVELS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+editorArea.addEventListener('wheel', e => {
+  if (!state.pdfDoc) return;
+  if (!e.ctrlKey && !e.metaKey) return; // 仅 Ctrl+滚轮 触发缩放
+  e.preventDefault();
+
+  const currentIdx = ZOOM_LEVELS.reduce((closest, v, i) =>
+    Math.abs(v - state.scale) < Math.abs(ZOOM_LEVELS[closest] - state.scale) ? i : closest, 0);
+
+  let nextIdx = e.deltaY < 0 ? currentIdx + 1 : currentIdx - 1;
+  nextIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, nextIdx));
+  const newScale = ZOOM_LEVELS[nextIdx];
+  if (newScale === state.scale) return;
+
+  // 同步下拉框（找到最近的选项）
+  const sel = document.getElementById('zoomSelect');
+  const closestOption = Array.from(sel.options).reduce((best, opt) =>
+    Math.abs(parseFloat(opt.value) - newScale) < Math.abs(parseFloat(best.value) - newScale) ? opt : best
+  );
+  // 若下拉框没有该级别，动态添加临时选项
+  let targetOption = Array.from(sel.options).find(o => parseFloat(o.value) === newScale);
+  if (!targetOption) {
+    const opt = document.createElement('option');
+    opt.value = newScale;
+    opt.textContent = Math.round(newScale * 100) + '%';
+    sel.appendChild(opt);
+  }
+  sel.value = newScale;
+
+  changeZoom(newScale);
+}, { passive: false });
+
+// 阻止 Ctrl+滚轮 触发浏览器自身缩放
+window.addEventListener('wheel', e => {
+  if (e.ctrlKey || e.metaKey) e.preventDefault();
+}, { passive: false });
+
+// ===== 重新上传 =====
+function reuploadPDF() {
+  // 如果有未保存修改，提示确认
+  if (state.modified) {
+    if (!confirm('当前文件有未保存的修改，确定要重新上传并放弃修改吗？')) return;
+  }
+
+  // 重置状态
+  state.pdfDoc = null;
+  state.pdfLibDoc = null;
+  state.pdfBytes = null;
+  state.currentPage = 1;
+  state.totalPages = 0;
+  state.scale = 1;
+  state.editMode = false;
+  state.fileName = '';
+  state.textBlocks = {};
+  state.selectedBlock = null;
+  state.history = [];
+  state.renderedPages.clear();
+  state.modified = false;
+
+  // 重置 UI
+  document.getElementById('pdfContainer').innerHTML = '';
+  document.getElementById('pdfContainer').style.display = 'none';
+  document.getElementById('emptyState').style.display = 'flex';
+  document.getElementById('thumbnailSidebar').style.display = 'none';
+  document.getElementById('thumbnailList').innerHTML = '';
+  document.getElementById('propsPanel').style.display = 'none';
+  document.getElementById('statusBar').style.display = 'none';
+  document.getElementById('pageCtrl').style.display = 'none';
+  document.getElementById('zoomCtrl').style.display = 'none';
+  document.getElementById('toggleEditBtn').disabled = true;
+  document.getElementById('saveBtn').disabled = true;
+  document.getElementById('undoBtn').disabled = true;
+  document.getElementById('modeBadge').textContent = '浏览模式';
+  document.getElementById('modeBadge').className = 'mode-badge view';
+  document.getElementById('editorArea').classList.remove('edit-mode');
+  document.getElementById('noSelection').style.display = 'block';
+  document.getElementById('selectionProps').style.display = 'none';
+  document.getElementById('zoomSelect').value = '1';
+  document.getElementById('pageInfo').textContent = '请先打开PDF文件';
+  document.getElementById('statusFile').textContent = '未打开文件';
+  document.getElementById('statusBlocks').textContent = '0 个文字块';
+
+  // 切换按钮
+  document.getElementById('openBtn').style.display = '';
+  document.getElementById('reuploadBtn').style.display = 'none';
+
+  hideInlineEditor();
+  // 触发文件选择
+  document.getElementById('fileInput').click();
+}
+
+console.log('PDF编辑器初始化完成 ✅');
+</script>
+</body>
+</html>
